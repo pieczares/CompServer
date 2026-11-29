@@ -75,10 +75,18 @@ class ProduktRepository(BaseRepository):
         return dict(row) if row is not None else None
 
     @staticmethod
-    def _filtruj_nazwy(stmt: Select, kod: str | None, q: str | None) -> Select:
-        """Filtr po kodzie i wyszukiwanie po nazwie (każde słowo musi wystąpić, AND)."""
+    def _filtruj_nazwy(stmt: Select, kod: str | None, q: str | None,
+                       tryb: str = "nazwa") -> Select:
+        """Filtr po kodzie i wyszukiwanie.
+
+        tryb "nazwa": każde słowo z q musi wystąpić w nazwie (AND, bez wielkości liter).
+        tryb "kod": q (same cyfry) musi być fragmentem kodu.
+        """
         if kod is not None:
             stmt = stmt.where(Nazwy_produktow.kod == kod)
+        if tryb == "kod":
+            # q to wyłącznie cyfry ASCII, więc nie trzeba escapować znaków LIKE.
+            return stmt.where(Nazwy_produktow.kod.like(f"%{(q or '').strip()}%"))
         for slowo in (q or "").split():
             # Znaki specjalne LIKE traktujemy dosłownie.
             escaped = (slowo.replace("\\", "\\\\")
@@ -86,6 +94,16 @@ class ProduktRepository(BaseRepository):
                        .replace("_", "\\_"))
             stmt = stmt.where(Nazwy_produktow.nazwa.ilike(f"%{escaped}%", escape="\\"))
         return stmt
+
+    def _tryb_wyszukiwania(self, q: str | None) -> str:
+        """"kod" tylko gdy q to same cyfry i żaden produkt nie ma q w nazwie; inaczej "nazwa"."""
+        fraza = (q or "").strip()
+        if not (fraza and fraza.isascii() and fraza.isdigit()):
+            return "nazwa"
+        probe = self._filtruj_nazwy(select(Nazwy_produktow.kod), None, fraza, "nazwa").limit(1)
+        if self._session.execute(probe).first() is None:
+            return "kod"
+        return "nazwa"
 
     def get_nazwy(self, *, kod: str | None = None, q: str | None = None,
                   limit: int = 100, offset: int = 0,
@@ -119,11 +137,11 @@ class ProduktRepository(BaseRepository):
         else:
             order = (Nazwy_produktow.kod,)
 
-        stmt = self._filtruj_nazwy(stmt, kod, q)
+        stmt = self._filtruj_nazwy(stmt, kod, q, self._tryb_wyszukiwania(q))
         stmt = stmt.order_by(*order).offset(offset).limit(limit)
         return [dict(row) for row in self._session.execute(stmt).mappings().all()]
 
     def count_nazwy(self, *, q: str | None = None) -> int:
         stmt = select(func.count(distinct(Nazwy_produktow.kod)))
-        stmt = self._filtruj_nazwy(stmt, None, q)
+        stmt = self._filtruj_nazwy(stmt, None, q, self._tryb_wyszukiwania(q))
         return self._session.execute(stmt).scalar_one()

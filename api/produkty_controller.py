@@ -67,6 +67,9 @@ class ProduktyController(Controller):
         self,
         kod: str | None = Query(
             None, min_length=1, max_length=13, description="Dokładny kod produktu"),
+        q: str | None = Query(
+            None, min_length=1, max_length=100,
+            description="Wyszukiwanie po nazwie: każde słowo musi wystąpić w nazwie (bez wielkości liter)"),
         limit: int = Query(100, ge=1, le=1000),
         offset: int = Query(0, ge=0),
         sort: Literal["kod", "nazwa_asc", "nazwa_desc", "cena_asc", "cena_desc"] = Query(
@@ -75,8 +78,13 @@ class ProduktyController(Controller):
     ) -> list[ProduktResponse]:
         with self._repository() as repo:
             return [ProduktResponse.model_validate(p)
-                    for p in repo.get_nazwy(kod=kod, limit=limit, offset=offset, sort=sort)]
+                    for p in repo.get_nazwy(kod=kod, q=q, limit=limit, offset=offset, sort=sort)]
 
-    def get_count(self) -> CountResponse:
+    def get_count(
+        self,
+        q: str | None = Query(
+            None, min_length=1, max_length=100,
+            description="Liczba produktów pasujących do wyszukiwanej frazy w nazwie"),
+    ) -> CountResponse:
         with self._repository() as repo:
-            return CountResponse.model_validate({"count": repo.count_nazwy()})
+            return CountResponse.model_validate({"count": repo.count_nazwy(q=q)})

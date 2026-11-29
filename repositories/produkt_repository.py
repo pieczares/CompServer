@@ -74,7 +74,20 @@ class ProduktRepository(BaseRepository):
         row = self._session.execute(stmt).mappings().first()
         return dict(row) if row is not None else None
 
-    def get_nazwy(self, *, kod: str | None = None,
+    @staticmethod
+    def _filtruj_nazwy(stmt: Select, kod: str | None, q: str | None) -> Select:
+        """Filtr po kodzie i wyszukiwanie po nazwie (każde słowo musi wystąpić, AND)."""
+        if kod is not None:
+            stmt = stmt.where(Nazwy_produktow.kod == kod)
+        for slowo in (q or "").split():
+            # Znaki specjalne LIKE traktujemy dosłownie.
+            escaped = (slowo.replace("\\", "\\\\")
+                       .replace("%", "\\%")
+                       .replace("_", "\\_"))
+            stmt = stmt.where(Nazwy_produktow.nazwa.ilike(f"%{escaped}%", escape="\\"))
+        return stmt
+
+    def get_nazwy(self, *, kod: str | None = None, q: str | None = None,
                   limit: int = 100, offset: int = 0,
                   sort: str = "kod") -> list[dict]:
         """sort: kod | nazwa_asc | nazwa_desc | cena_asc | cena_desc.
@@ -106,11 +119,11 @@ class ProduktRepository(BaseRepository):
         else:
             order = (Nazwy_produktow.kod,)
 
-        if kod is not None:
-            stmt = stmt.where(Nazwy_produktow.kod == kod)
+        stmt = self._filtruj_nazwy(stmt, kod, q)
         stmt = stmt.order_by(*order).offset(offset).limit(limit)
         return [dict(row) for row in self._session.execute(stmt).mappings().all()]
 
-    def count_nazwy(self) -> int:
+    def count_nazwy(self, *, q: str | None = None) -> int:
         stmt = select(func.count(distinct(Nazwy_produktow.kod)))
+        stmt = self._filtruj_nazwy(stmt, None, q)
         return self._session.execute(stmt).scalar_one()

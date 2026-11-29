@@ -75,14 +75,40 @@ class ProduktRepository(BaseRepository):
         return dict(row) if row is not None else None
 
     def get_nazwy(self, *, kod: str | None = None,
-                  limit: int = 100, offset: int = 0) -> list[dict]:
+                  limit: int = 100, offset: int = 0,
+                  sort: str = "kod") -> list[dict]:
+        """sort: kod | nazwa_asc | nazwa_desc | cena_asc | cena_desc.
+
+        Cena = najniższa cena brutto spośród hurtowni; produkty bez ofert trafiają na koniec.
+        Kod jest kluczem pomocniczym, więc kolejność (i paginacja) jest deterministyczna.
+        """
         stmt = select(
             Nazwy_produktow.kod.label("kod"),
             Nazwy_produktow.nazwa.label("nazwa"),
         )
+
+        if sort in ("cena_asc", "cena_desc"):
+            ceny = (
+                select(
+                    Produkt.kod.label("kod"),
+                    func.min(Produkt.brutto).label("min_cena"),
+                )
+                .group_by(Produkt.kod)
+                .subquery()
+            )
+            stmt = stmt.outerjoin(ceny, ceny.c.kod == Nazwy_produktow.kod)
+            cena = ceny.c.min_cena.asc() if sort == "cena_asc" else ceny.c.min_cena.desc()
+            order = (ceny.c.min_cena.is_(None), cena, Nazwy_produktow.kod)
+        elif sort == "nazwa_asc":
+            order = (Nazwy_produktow.nazwa.asc(), Nazwy_produktow.kod)
+        elif sort == "nazwa_desc":
+            order = (Nazwy_produktow.nazwa.desc(), Nazwy_produktow.kod)
+        else:
+            order = (Nazwy_produktow.kod,)
+
         if kod is not None:
             stmt = stmt.where(Nazwy_produktow.kod == kod)
-        stmt = stmt.order_by(Nazwy_produktow.kod).offset(offset).limit(limit)
+        stmt = stmt.order_by(*order).offset(offset).limit(limit)
         return [dict(row) for row in self._session.execute(stmt).mappings().all()]
 
     def count_nazwy(self) -> int:

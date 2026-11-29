@@ -1,5 +1,5 @@
 from contextlib import contextmanager
-from typing import Iterator
+from typing import Iterator, Literal
 
 from fastapi import HTTPException, Query
 from sqlalchemy.orm import sessionmaker
@@ -69,10 +69,13 @@ class ProduktyController(Controller):
             None, min_length=1, max_length=13, description="Dokładny kod produktu"),
         limit: int = Query(100, ge=1, le=1000),
         offset: int = Query(0, ge=0),
+        sort: Literal["kod", "nazwa_asc", "nazwa_desc", "cena_asc", "cena_desc"] = Query(
+            "kod",
+            description="Kolejność: kod (domyślnie), nazwa lub najniższa cena brutto"),
     ) -> list[ProduktResponse]:
         with self._repository() as repo:
             return [ProduktResponse.model_validate(p)
-                    for p in repo.get_nazwy(kod=kod, limit=limit, offset=offset)]
+                    for p in repo.get_nazwy(kod=kod, limit=limit, offset=offset, sort=sort)]
 
     def get_count(self) -> CountResponse:
         with self._repository() as repo:
